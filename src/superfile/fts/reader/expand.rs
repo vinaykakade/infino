@@ -664,7 +664,10 @@ impl FtsReader {
             return Ok((Vec::new(), work));
         }
         let words = matches!(patterns.first(), Some(OwnedPattern::Words(_)));
+        let probe_t0 = std::time::Instant::now();
         let dict_bytes = self.dict_bytes_async().await?;
+        let probe_fetch = probe_t0.elapsed();
+        let probe_dict_len = dict_bytes.len();
         work.planned_ranges += 1;
         let owned_column = col.name.clone();
         let walks = vec![Walk::Full; patterns.len()];
@@ -691,6 +694,8 @@ impl FtsReader {
         work.kernel_cpu_ns += walk_ns;
         // The charge is held until every needle's rows are unioned.
         let (walked, _values) = walked?;
+        let probe_walk = probe_t0.elapsed();
+        let probe_terms: usize = walked.iter().map(|w| w.proven.len() + w.doubtful.len()).sum();
         let mut out = Vec::with_capacity(walked.len());
         for walked in walked {
             let mut proven = self
@@ -706,6 +711,14 @@ impl FtsReader {
             }
             out.push(ContainsRows { proven, doubtful });
         }
+        tracing::debug!(
+            fetch_ms = probe_fetch.as_secs_f64() * 1e3,
+            walk_ms = (probe_walk - probe_fetch).as_secs_f64() * 1e3,
+            union_ms = (probe_t0.elapsed() - probe_walk).as_secs_f64() * 1e3,
+            dict_bytes = probe_dict_len,
+            terms = probe_terms,
+            "PROBE walked rows"
+        );
         Ok((out, work))
     }
 
