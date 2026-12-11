@@ -1537,6 +1537,7 @@ impl SupertableProvider {
         limit: Option<u64>,
     ) -> DfResult<(RoaringBitmap, MatchWork)> {
         let pool: &ThreadPool = &self.manifest.options.reader_pool;
+        let probe_started = Instant::now();
         let mut work = MatchWork::default();
         if let Some(bound) = bound.filter(|bound| bound.len() <= gate) {
             let checked = bound - tombstones;
@@ -1849,10 +1850,20 @@ impl SupertableProvider {
             rows.doubtful &= bound;
         }
         rows.doubtful -= tombstones;
+        let probe_index_ms = probe_started.elapsed().as_secs_f64() * 1e3;
         let verified = check
             .rows_holding(&self.manifest, reader, &rows.doubtful, batch_size)
             .await?;
         self.count_rows_checked(rows.doubtful.len(), verified.len());
+        debug!(
+            n_docs = reader.n_docs(),
+            proven = rows.proven.len(),
+            doubtful = rows.doubtful.len(),
+            verified = verified.len(),
+            index_ms = probe_index_ms,
+            total_ms = probe_started.elapsed().as_secs_f64() * 1e3,
+            "PROBE exact rows"
+        );
         Ok((rows.proven | verified, work))
     }
 
