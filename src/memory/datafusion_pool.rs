@@ -273,6 +273,9 @@ pub(crate) fn budgeted_session_context(
     // filters, except under a `LIMIT` (see `RowFilterUnderTopK`).
     // Pinned off here because the scan's own flag is ORed with this option.
     config.options_mut().execution.parquet.pushdown_filters = false;
+    if std::env::var_os("PROBE_FORCE_SELECTORS").is_some() {
+        config.options_mut().execution.parquet.force_filter_selections = true;
+    }
 
     // Expose the `information_schema` virtual tables (`tables`, `columns`, …)
     // so schema-introspection queries plan and run: `SHOW TABLES`,

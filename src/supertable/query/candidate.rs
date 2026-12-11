@@ -1853,6 +1853,9 @@ fn exact_word_pattern(
     filter: &Expr,
     resolve: &dyn Fn(&str) -> Option<Arc<dyn Tokenizer>>,
 ) -> Option<ExactContains> {
+    if std::env::var_os("PROBE_NO_WORDS").is_some() {
+        return None;
+    }
     let (text, pattern) = match filter {
         Expr::Like(like)
             if !like.negated && !like.case_insensitive && like.escape_char.is_none() =>
