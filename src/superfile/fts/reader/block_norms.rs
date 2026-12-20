@@ -96,8 +96,11 @@ const UNREAD_FILL: u8 = if cfg!(test) { 0xA5 } else { 0 };
 
 /// Most terms a ranked query may have for its norms to be read by block:
 /// each span of doc ids is bounded by one block of every term, and more
-/// terms split the ids into more, shorter spans for less pruning.
-pub(crate) const BLOCK_TERMS_MAX: usize = 4;
+/// terms split the ids into more, shorter spans for less pruning. A query
+/// whose spans then need too many requests or too large a share of a term
+/// or of the bucket array steps aside on those caps, so this only bounds
+/// the per-span arrays. Eight covers a sentence-long query or phrase.
+pub(crate) const BLOCK_TERMS_MAX: usize = 8;
 
 /// Most documents holding every word of a phrase whose occurrences are
 /// counted to take a floor: a phrase far rarer than its words may need many
@@ -1979,9 +1982,16 @@ mod tests {
     /// What reading `often` by block may read of its postings, as a
     /// divisor of their length: far less than the whole.
     const POSTINGS_READ_AT_MOST_SHARE: u64 = 4;
-    /// The queries of several terms scored by block: two common terms, and
-    /// those with the rarer `mid`, which few documents hold all of.
-    const TERM_QUERIES: [&[&str]; 2] = [&["common", "often"], &["common", "often", "mid"]];
+    /// The queries of several terms scored by block: two common terms,
+    /// those with the rarer `mid`, which few documents hold all of, and
+    /// those with two filler words too, past four terms.
+    const TERM_QUERIES: [&[&str]; 3] = [
+        &["common", "often"],
+        &["common", "often", "mid"],
+        &["common", "often", "mid", "red", "blue"],
+    ];
+    /// The table idf each filler word is weighted with.
+    const FILLER_IDF: f32 = 0.9;
     /// The queries of several terms read by block, and whether their
     /// common terms are read in part: with the rarer `mid` the spans that
     /// can reach the floor are few, while `common` and `often` alone reach
@@ -2169,6 +2179,10 @@ mod tests {
             ("common", COMMON_IDF),
             ("mid", MID_IDF),
             ("often", OFTEN_IDF),
+            ("red", FILLER_IDF),
+            ("green", FILLER_IDF),
+            ("blue", FILLER_IDF),
+            ("gray", FILLER_IDF),
         ]
         .into_iter()
         .map(|(t, w)| (t.to_string(), w))
@@ -2796,8 +2810,18 @@ mod tests {
     const PLACE_IDF: f32 = 0.9;
     const ORDER_IDF: f32 = 0.8;
     const FAILED_IDF: f32 = 2.5;
-    /// The phrases scored by block: two words, and three.
-    const PHRASES: [&[&str]; 2] = [&["place", "order"], &["failed", "place", "order"]];
+    /// Words that close the run of the longer phrase in a strong document
+    /// of a cluster where it repeats, and are in no other document.
+    const FAILED_TAIL: [&str; 2] = ["now", "please"];
+    /// Their table idf.
+    const FAILED_TAIL_IDF: f32 = 3.0;
+    /// The phrases scored by block: two words, three, and five distinct
+    /// ones, past four.
+    const PHRASES: [&[&str]; 3] = [
+        &["place", "order"],
+        &["failed", "place", "order"],
+        &["failed", "place", "order", "now", "please"],
+    ];
     /// The prefix searched, and the words it expands to with their table
     /// idfs: in every document of every other cluster, repeated, and one in
     /// about [`CHARGE_EVERY`] of the rest.
@@ -2810,7 +2834,8 @@ mod tests {
 
     /// A positional `body` corpus in which clusters of short documents (as
     /// in [`block_corpus`]) hold the phrase "place order" repeated, every
-    /// occurrence after "failed" in some clusters, and half the rest hold "place" and
+    /// occurrence after "failed" in some clusters, the last followed there by
+    /// "now please", and half the rest hold "place" and
     /// "order" among many other words, as the phrase in a third of those
     /// and apart in the others. One of the `charg` words is in every
     /// document of every other cluster, repeated, and in half the rest.
@@ -2830,6 +2855,9 @@ mod tests {
                             words.push("failed");
                         }
                         words.extend(["place", "order"]);
+                    }
+                    if failed_cluster {
+                        words.extend(FAILED_TAIL);
                     }
                     words.extend((0..next() % 3).map(|_| FILLER[(next() % 4) as usize]));
                     if doc % (STRONG_EVERY * OFTEN_CLUSTER_STRIDE) < STRONG_RUN {
@@ -2867,6 +2895,8 @@ mod tests {
             ("place", PLACE_IDF),
             ("order", ORDER_IDF),
             ("failed", FAILED_IDF),
+            ("now", FAILED_TAIL_IDF),
+            ("please", FAILED_TAIL_IDF),
         ]
         .into_iter()
         .chain(CHARGE_WORDS)
