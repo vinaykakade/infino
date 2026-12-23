@@ -114,7 +114,8 @@ use crate::{
         error::QueryError,
         manifest::{
             ManifestSnapshot, SectionWalkHold, SuperfileEntry, add_sum_arrays,
-            list::ScalarValueCounts, warm_section_groups, warm_section_groups_blocking,
+            list::ScalarValueCounts, signed_sum_value, warm_section_groups,
+            warm_section_groups_blocking,
         },
         query::{
             deleted_stats::{
@@ -1415,7 +1416,9 @@ fn fold_terms(kinds: &[AggKind], answered: &[Answered]) -> Option<Vec<Partial>> 
                 }
                 Partial::Sum(match total {
                     None => None,
-                    Some(total) => Some(ScalarValue::try_from_array(&total, 0).ok()?),
+                    Some(total) => Some(signed_sum_value(
+                        &ScalarValue::try_from_array(&total, 0).ok()?,
+                    )?),
                 })
             }
             AggKind::Avg(_) => {
