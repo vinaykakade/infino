@@ -211,6 +211,15 @@ pub(super) struct BoundClaim {
 /// accumulation to probing.
 const DEMOTE_DENSITY: f32 = 8.0;
 
+// Ablation switches for the union window's density rules, fixed at compile
+// time so every arm runs the same code. INFINO_ABL_DEMOTE_ALWAYS demotes
+// whenever the window's bounds allow, with no density test;
+// INFINO_ABL_DEMOTE_NEVER keeps the whole-list partition in every window;
+// INFINO_ABL_NO_PROMOTE never promotes a non-essential term.
+const ABL_DEMOTE_ALWAYS: bool = option_env!("INFINO_ABL_DEMOTE_ALWAYS").is_some();
+const ABL_DEMOTE_NEVER: bool = option_env!("INFINO_ABL_DEMOTE_NEVER").is_some();
+const ABL_NO_PROMOTE: bool = option_env!("INFINO_ABL_NO_PROMOTE").is_some();
+
 /// Add one non-essential term's contribution to `scores[i]` for every survivor
 /// `docs[i]` the term contains. `docs` must be ascending: the probe advances
 /// the cursor monotonically. `tfs` is scratch.
@@ -3883,7 +3892,12 @@ impl FtsReader {
                     let f = recompute_f(&partial_win, pb(threshold));
                     let kept: f32 = win_docs_est[..f].iter().sum();
                     let demoted: f32 = win_docs_est[f..f_essential].iter().sum();
-                    if f == 0 || demoted >= DEMOTE_DENSITY * kept.max(1.0) {
+                    let gate = match (ABL_DEMOTE_ALWAYS, ABL_DEMOTE_NEVER) {
+                        (true, _) => true,
+                        (_, true) => false,
+                        _ => demoted >= DEMOTE_DENSITY * kept.max(1.0),
+                    };
+                    if f == 0 || gate {
                         f
                     } else {
                         partial_win.copy_from_slice(&partial_max);
@@ -3906,7 +3920,7 @@ impl FtsReader {
             // in term-max order, so a doc's score is summed in the same order
             // either way, and the suffix bounds of the terms still probed are
             // unchanged.
-            if windowed && f_win == f_essential {
+            if !ABL_NO_PROMOTE && windowed && f_win == f_essential {
                 let essential_docs: f32 = win_docs_est[..f_essential].iter().sum();
                 while f_win < n
                     && !cursors[f_win].predecoded
