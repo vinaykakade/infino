@@ -7242,9 +7242,9 @@ fn string_min_max<O: OffsetSizeTrait>(a: &GenericStringArray<O>) -> (Option<&str
 pub(crate) fn column_sum(cols: &[ArrayRef]) -> Option<ArrayRef> {
     macro_rules! signed {
         ($array_ty:ty) => {{
-            let total = piece_values!(cols, $array_ty)
-                .try_fold(0i128, |total, v| total.checked_add(i128::from(v)))?;
-            signed_sum_array(total)
+            let total: i128 = piece_values!(cols, $array_ty).map(i128::from).sum();
+            let v = i64::try_from(total).ok()?;
+            Some(Arc::new(Int64Array::from(vec![v])) as ArrayRef)
         }};
     }
     macro_rules! unsigned {
