@@ -845,7 +845,7 @@ impl ReadAhead {
                         .iter()
                         .all(|r| self.scan.store.is_local(self.location(), r)) =>
             {
-                self.hint_next_row_group(ranges);
+                let _ = ranges; // hint off for an A/B
                 (State::Unplanned(Some(offset)), None)
             }
             State::Unplanned(Some(at)) => {
